@@ -1,0 +1,22 @@
+CD / digitális melléklet használati útmutató
+==========================================
+
+A melléklet célja, hogy a szakdolgozathoz kapcsolódó dokumentumok, a WacApp rendszer forráskódja, a teszteléshez kapcsolódó állományok és a futtatási útmutatók egy helyen, áttekinthető formában legyenek elérhetők.
+
+A melléklet főbb könyvtárai:
+
+1. szakdolgozat/
+   A szakdolgozat PDF-formátumú végleges változata, valamint a LaTeX-forrásfájlok.
+
+2. program/
+   A WacApp backend és adminisztrációs felület forráskódja. Tartalmazza az app.js fájlt, a package.json állományt, a questionnaire.js konfigurációt, valamint a public mappában található HTML felületeket.
+
+3. tesztadatok/
+   A kipróbáláshoz mellékelt tesztadatbázis és a tesztelést segítő állományok.
+
+4. dokumentacio/
+   A CD tartalmához és a program futtatásához kapcsolódó használati útmutatók.
+
+A melléklet biztonsági okból nem tartalmaz valódi API-tokeneket, Meta hozzáférési kulcsokat, jelszavakat vagy aktív session adatokat. Ezeket a futtatáshoz a felhasználónak saját környezetben kell megadnia a program/.env.example alapján létrehozott .env fájlban.
+
+A program részletes futtatási és beállítási lépéseit a program/README_FUTTATAS.txt állomány tartalmazza.

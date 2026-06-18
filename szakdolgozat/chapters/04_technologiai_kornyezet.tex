@@ -1,0 +1,59 @@
+\chapter{Technológiai környezet, fejlesztői eszközök}
+
+\section{Backend környezet: Node.js és Express}
+
+A rendszer szerveroldali komponense Node.js környezetben, Express keretrendszerrel valósul meg \hyperlink{bib:ref5}{[5]}, \hyperlink{bib:ref6}{[6]}. A választás több okra vezethető vissza. A WhatsApp Business API JSON formátumú HTTP kéréseket használ, ami természetes módon illeszkedik a JavaScript/Node.js ökoszisztémához; az adatok küldése és fogadása így minimális átalakítást igényel. Az Express minimalista, mégis rugalmas keretrendszer, amely middleware-ekkel könnyen bővíthető, és jól strukturálhatóvá teszi a kódot \hyperlink{bib:ref6}{[6]}, \hyperlink{bib:ref7}{[7]}. A Node.js aszinkron I/O modellje pedig kifejezetten előnyös az API-hívások és webhook események kezeléséhez, ahol számos külső kérésre és válaszra kell gyorsan reagálni.
+
+Az app.js állomány tartalmazza az alkalmazás magját: itt történik az Express szerver inicializálása, a middleware-ek konfigurálása, az adatbázis-kapcsolat létrehozása, a REST végpontok definiálása, valamint a webhook és az ütemezett feladatok logikájának meghatározása. A kód felépítése során arra törekszem, hogy az egyes funkcionális egységek – például a kérdőíves logika, az üzenetküldés vagy az autentikáció – jól elkülönüljenek egymástól.
+
+\section{Adatbázis: SQLite}
+
+Az alkalmazás az adatok tárolására SQLite adatbázist használ \hyperlink{bib:ref8}{[8]}. Ennek több előnye is van a választott felhasználási területhez. Egyrészt egyszerű, mert az adatbázis egyetlen fájlban tárolja az adatokat, így nincs szükség külön adatbázis-szerver telepítésére és üzemeltetésére. Másrészt jól hordozható: ugyanaz az adatbázis használható a fejlesztési és a tesztkörnyezetben is, ami megkönnyíti a fejlesztést és a hibakeresést. Teljesítmény szempontjából a projekt mérete és várható terhelése alapján az SQLite bőven elegendő.
+
+Az adatbázist a sqlite3 Node.js könyvtár segítségével érem el. A séma többek között a következő táblákat tartalmazza: a messages tábla a kimenő és bejövő üzenetek naplózására szolgál, és az üzenet típusát, irányát, időbélyegét és tartalmát rögzíti; a scheduled\_messages tábla az időzített üzenetek adatait tárolja, például a célszámot, az üzenet típusát, tartalmát, az ütemezett időpontot és az aktuális státuszt; a users és kapcsolódó táblák a bejelentkezéshez és jogosultságkezeléshez szükséges adatokat tartalmazzák. Ezen felül további segédtáblák írják le a sablonokat, a kérdőívek szerkezetét és a hibák naplózását. A séma kialakításánál szempont, hogy támogassa a későbbi bővítéseket, például több fiók vagy több WhatsApp-szám kezelését, illetve komplexebb riportok készítését.
+
+\section{Kliensoldali réteg: statikus HTML admin felületek}
+
+Bár a szakdolgozat fókusza a backend, a rendszer tartalmaz egy egyszerű, statikus HTML-alapú adminisztrációs felületet is. A public könyvtárban többek között olyan oldalak találhatók, mint az index.html, amely az üzenetküldés és a kérdőív indítás kezdőoldala, a conv.html, amely egy beszélgetésnézetet biztosít, ahol az egyes telefonszámokhoz tartozó üzenetváltások jelennek meg, valamint a filter.html, ahol a naplózott üzenetek és kérdőív-válaszok különböző szempontok szerint szűrhetők.
+
+A kérdőívek és sablonok szerkesztésére külön felületek szolgálnak (questionnaire.html és template.html), míg a bejelentkezéshez és admin funkciókhoz olyan oldalak kapcsolódnak, mint a login.html, a menu.html és az admin.html. Ezek az oldalak a backend által kiszolgált JSON API-kat hívják a böngészőben futó JavaScript – elsősorban fetch hívások – segítségével, így a backend és a megjelenítés között tiszta, jól definiált interfész alakul ki.
+
+\section{Biztonság és autentikáció}
+
+Az alkalmazás több biztonsági mechanizmussal rendelkezik. A felhasználók session alapú bejelentkezéssel érik el az admin felületet: e-mail cím és jelszó megadásával authentikálják magukat, a munkamenet kezeléséről pedig az express-session és a connect-sqlite3 gondoskodik \hyperlink{bib:ref10}{[10]}, \hyperlink{bib:ref14}{[14]}, amely az adatbázisban tárolja a session adatokat. A jelszavak a bcryptjs könyvtár segítségével hash-elve kerülnek tárolásra, így nem szerepelnek a DB-ben tiszta szövegként \hyperlink{bib:ref9}{[9]}, \hyperlink{bib:ref13}{[13]}.
+
+A brute force típusú támadások ellen az express-rate-limit csomag biztosít védelmet: ez korlátozza a bizonyos végpontokra – például a bejelentkezéshez kapcsolódókra – érkező kérések számát \hyperlink{bib:ref13}{[13]}. A webhook végpont esetében a Meta által küldött események hitelességét a HTTP fejlécekben érkező aláírás alapján, a crypto modul segítségével ellenőrzöm, ezzel megakadályozva, hogy illetéktelen források hamis üzeneteket juttassanak a rendszerbe.
+
+A HTML oldalakhoz való hozzáférést a backend kontrollálja. A nyilvános oldalak köre szűk – gyakorlatilag a bejelentkezési felületre és az adatkezelési tájékoztatóra korlátozódik –, minden további eléréshez bejelentkezett felhasználó szükséges. Az admin funkciók – például bizonyos szintű kérdőív-szerkesztés vagy felhasználókezelés – csak megfelelő jogosultság esetén használhatók
+
+Az adminisztrációs felület védelmét a backendben middleware-ek biztosítják. Ezek feladata, hogy a védett útvonalak elérése előtt ellenőrizzék, rendelkezik-e a felhasználó aktív munkamenettel, illetve megfelelő jogosultsággal. Az alábbi kódrészlet a bejelentkezéshez és szerepkörhöz kötött hozzáférés-ellenőrzés lényegi részét mutatja be.
+
+
+\Needspace{16\baselineskip}\begin{CodeBlock}
+function requireAuth(req, res, next) {
+  if (!req.session.user) {
+    return res.status(401).json({ error: 'Bejelentkezés szükséges' });
+  }
+  next();
+}
+
+function requireRole(...roles) {
+  return (req, res, next) => {
+    if (!req.session.user) {
+      return res.status(401).json({ error: 'Bejelentkezés szükséges' });
+    }
+    if (!roles.includes(req.session.user.role)) {
+      return res.status(403).json({ error: 'Nincs jogosultság' });
+    }
+    next();
+  };
+}
+\end{CodeBlock}
+
+A kódrészletben a requireAuth middleware azt ellenőrzi, hogy a kéréshez tartozik-e bejelentkezett felhasználó. A requireRole ennél részletesebb ellenőrzést végez, mert nemcsak a munkamenet meglétét vizsgálja, hanem azt is, hogy a felhasználó szerepköre szerepel-e az adott végponthoz engedélyezett jogosultságok között. Ez azért fontos, mert a WacApp admin felületén nem minden művelet azonos jogosultsági szinthez tartozik: például az üzenetküldés, a kérdőívek kezelése és a felhasználókezelés eltérő hozzáférést igényelhet.
+
+\section{Ütemezett feladatok és e-mail küldés}
+
+Az ütemezett WhatsApp üzenetek kezelésére a rendszer a node-cron csomagot használja \hyperlink{bib:ref12}{[12]}. A backend egy meghatározott időközönként lefutó feladat segítségével ellenőrzi a scheduled\_messages táblát, és az aktuális időpont alapján eldönti, mely üzeneteket kell elküldeni. Az üzenetek elküldése után a rendszer frissíti a státuszt, és sikeres vagy sikertelen küldés esetén is rögzíti a releváns információkat az adatbázisban. Ezzel biztosítható, hogy az üzenetküldés folyamata utólag visszakövethető és ellenőrizhető legyen.
+
+A regisztrációhoz és egyes adminisztratív folyamatokhoz e-mail alapú megerősítés is használható. Ehhez a nodemailer könyvtár nyújt támogatást, amely lehetővé teszi például egyszer használatos megerősítő kódok vagy értesítések kiküldését. Bár az e-mail kommunikáció nem központi eleme a WacApp rendszernek, bizonyos biztonsági és adminisztratív műveletek esetében hasznos kiegészítő csatornaként szolgál.

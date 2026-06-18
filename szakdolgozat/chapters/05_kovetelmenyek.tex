@@ -1,0 +1,76 @@
+\chapter{Követelmények és tervezési koncepció}
+
+\section{Funkcionális követelmények}
+
+A WacApp rendszer tervezésekor első lépésben meghatározom azokat a funkcionális követelményeket, amelyek nélkül a rendszer nem tekinthető működő prototípusnak. A legfontosabb elvárás, hogy a backend képes legyen kétirányú kommunikációra a WhatsApp Business API-val: üzeneteket kell tudnia küldeni az ügyfeleknek, és fogadnia kell az onnan érkező eseményeket.
+
+A kimenő kommunikáció oldalán a rendszernek támogatnia kell a szöveges üzenetek küldését egy megadott telefonszámra. Ezen túlmenően kezelnie kell az előre definiált WhatsApp sablonokra épülő üzenetküldést, ahol a sablon paramétereit a backend tölti fel a konkrét felhasználói adatokkal. A kommunikáció harmadik formája a médiaüzenetek küldése: a rendszernek képesnek kell lennie képek vagy dokumentumok feltöltésére és továbbítására a WhatsApp API-n keresztül.
+
+A beérkező üzenetek és válaszok fogadása szintén alapvető funkció. Ehhez a WacApp webhook végpontot biztosít a WhatsApp Business API felé, amelyen keresztül fogadja a szöveges üzeneteket, a gombnyomásos válaszokat és az üzenetek státuszával kapcsolatos értesítéseket. Az egyes események irányát, típusát, tartalmát és időbélyegét a rendszer adatbázisba menti, biztosítva ezzel az utólagos elemzés és visszakeresés lehetőségét.
+
+A kérdőívkezelés funkciójának célja, hogy a rendszer konfigurációs állomány alapján képes legyen kérdőívek futtatására. A kérdőívek definíciója például a questionnaire.js fájlban történik, ahol a kérdések közötti elágazást a felhasználó válasza határozza meg. A backendnek nyomon kell követnie, hogy egy adott ügyfél melyik kérdésnél tart, és a beérkező válasz alapján ki kell választania a következő kérdést. A kérdőíves folyamatokhoz kapcsolódó kiküldött kérdések és beérkező válaszok a rendszer üzenetnaplózási logikáján keresztül követhetők vissza. A kérdőívek szerkezete elsődlegesen a 	exttt{questionnaire.js} konfigurációs állományban található, míg a kommunikációs események az adatbázisban kerülnek rögzítésre.
+
+Az időzített üzenetküldés szintén a funkcionális követelmények közé tartozik. A felhasználó a kezelőfelületen megadhatja, hogy egy adott telefonszámra milyen tartalmú üzenetet, milyen időpontban kíván elküldeni. A rendszer az üzenetet a scheduled\_messages táblában rögzíti, majd az ütemezett időpont elérésekor automatikusan végrehajtja a küldést, és a sikeres vagy sikertelen eredményt egyaránt naplózza.
+
+Az adminisztrációs felület a fent említett funkciók eléréséhez kínál webes felületet. Bejelentkezés után a felhasználó ezen keresztül tud szöveges üzeneteket és sablonokat küldeni, kérdőíveket indítani, illetve megtekintheti egy adott telefonszámhoz tartozó bejövő és kimenő üzeneteket. A naplózott üzenetekre és kérdőív-válaszokra külön szűrőfelület szolgál, amely lehetővé teszi a különféle keresési feltételek kombinálását. Mindezt felhasználókezelés és jogosultságkezelés egészíti ki: a rendszer támogatja új felhasználók regisztrációját, jelszavak kezelését, valamint adminisztrátori jogosultságok megadását.
+
+A funkcionális követelmények és azok megvalósításának kapcsolatát az alábbi táblázat foglalja össze. A cél az, hogy áttekinthetően látható legyen, mely fő követelményekhez milyen konkrét megvalósítási megoldás kapcsolódik, illetve az adott funkció milyen állapotban készült el a prototípusban.
+
+\begin{table}[H]
+\centering
+\small
+\caption{A funkcionális követelmények és megvalósításuk összefoglalása}
+\begin{tabularx}{\textwidth}{|L{0.28\textwidth}|Y|L{0.17\textwidth}|}
+\hline
+\textbf{Követelmény} & \textbf{Megvalósítás} & \textbf{Állapot} \\
+\hline
+Szöveges és sablonos WhatsApp-üzenetek küldése & /send-message és /send-template végpontok, WhatsApp Business API-hívások & Megvalósítva \\
+\hline
+Beérkező üzenetek és státuszok fogadása & /webhook végpont, bejövő események feldolgozása és naplózása & Megvalósítva \\
+\hline
+Kérdőíves folyamatok kezelése & questionnaire.js konfiguráció alapján válaszfüggő továbblépés & Prototípus szinten megvalósítva \\
+\hline
+Időzített üzenetküldés & scheduled\_messages tábla és node-cron alapú háttérfolyamat & Megvalósítva \\
+\hline
+Médiafájlok kezelése & Fájlok feltöltése, médiaüzenetek küldése és naplózása & Prototípus szinten megvalósítva \\
+\hline
+Adminisztrációs felület & Statikus HTML oldalak, amelyek REST API-hívásokkal kommunikálnak a backenddel & Megvalósítva \\
+\hline
+Felhasználói autentikáció és jogosultságkezelés & Session-alapú bejelentkezés, hash-elt jelszavak, requireAuth és requireRole middleware-ek & Megvalósítva \\
+\hline
+Üzenetek visszakeresése és naplózása & SQLite adatbázis, messages, sent\_messages és kapcsolódó táblák & Megvalósítva \\
+\hline
+\end{tabularx}
+\end{table}
+
+A táblázat alapján látható, hogy a rendszer fő követelményei működő prototípus formájában megvalósultak. A kérdőívkezelés és a médiafájlok kezelése használható alapfunkcióként működik, ugyanakkor ezek későbbi fejlesztések során tovább bővíthetők.
+
+\section{Nem funkcionális követelmények}
+
+A nem funkcionális követelmények meghatározzák, milyen minőségben kell teljesítenie a rendszernek. A megbízhatóság szempontjából elvárás, hogy az üzenetek küldése és fogadása során a rendszer minden releváns információt naplózzon, különös tekintettel a sikertelen küldésekre és az API hibáira. Üzemzavar esetén az ütemezett üzeneteknek meg kell őrződniük, és a rendszer újraindítása után is el kell tudni végezni a hiányzó küldéseket.
+
+Biztonsági követelmény, hogy a jelszavak hash-elt formában tárolódjanak, a webhook kérések hitelessége ellenőrzésre kerüljön, és az admin felület csak bejelentkezéshez kötve legyen elérhető. A bővíthetőséget az szolgálja, hogy új kérdőívek és sablonláncok konfigurációs fájlok módosításával legyenek felvehetők, az architektúra pedig úgy legyen megtervezve, hogy később – szükség esetén – könnyen át lehessen térni más adatbázisra vagy több WhatsApp-szám egyidejű kezelésére.
+
+Az átláthatóság érdekében a kód logikusan tagolt: a különböző felelősségi köröket külön modulok, routerek és segédfüggvények valósítják meg. A rendszer részletes naplózása megkönnyíti a hibakeresést, és támogatja a későbbi üzemeltetés során felmerülő elemzési igényeket is.
+
+\section{Architektúra és tervezési koncepció}
+
+A tervezett architektúra három fő rétegre bontható. A prezentációs réteget az admin felületet megvalósító statikus HTML oldalak alkotják, amelyek JavaScript segítségével hívják a backend REST API-ját. Ezek a felületek felelősek az üzenetküldés, a kérdőívek indítása, a naplózott üzenetek megjelenítése és a felhasználói bejelentkezés felhasználóbarát megjelenítéséért.
+
+Az alkalmazáslogika a Node.js és az Express keretrendszerre épül. Az app.js és a kapcsolódó modulok valósítják meg az üzleti logikát: itt találhatók a szöveges és sablonüzenetek küldésére szolgáló végpontok, a webhook a beérkező eseményekhez, a questionnaire.js alapján működő kérdőív logika, az időzített feladatok kezelése, valamint az autentikáció és a jogosultságkezelés, beleértve az e-mailes megerősítést is.
+
+Az adatkezelés rétegét az SQLite adatbázis jelenti, amelyben az üzenetek, a kérdőív-válaszok, a felhasználói adatok és az ütemezett üzenetek tárolása történik. Az adatbázis-séma tervezése során arra törekszem, hogy a különböző entitások – üzenetek, kérdések, válaszok, felhasználók – közötti kapcsolatok egyértelműek és jól lekérdezhetők legyenek. Így a rendszer később is alkalmas lesz összetettebb riportok, statisztikák készítésére.
+
+A rendszer felépítése réteges szerkezetben írható le. A felhasználó a webes adminisztrációs felületeken keresztül indít műveleteket, amelyek HTTP-kérések formájában jutnak el a Node.js és Express.js alapú backendhez. A backend felel a REST API-végpontok kiszolgálásáért, a jogosultság- és sessionkezelésért, a WhatsApp webhook események feldolgozásáért, az időzített feladatok kezeléséért, valamint az adatbázis- és fájlműveletek végrehajtásáért. A külső kommunikáció a Meta / WhatsApp Business Platform irányába történik, ahová a rendszer API-hívásokat küld, míg a beérkező események webhook visszahívások formájában érkeznek vissza.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\textwidth]{images/rendszerarchitektura.jpg}
+\caption{A WacApp rendszerarchitektúrája}
+\end{figure}
+
+\section{Fejlesztési módszertan}
+
+A fejlesztés iteratív módon történik. Az első iteráció célja egy minimális működő rendszer létrehozása, amely képes kézi szöveges üzenetküldésre, a bejövő üzenetek fogadására és alapvető naplózásra. Ezt követően kerül sor a sablonüzenetek és a kérdőív-logika bevezetésére, majd az időzített üzenetküldés implementálására. A későbbi iterációk a haladó adminisztrációs funkciók – például a szűrés, a statisztikák és a részletes jogosultságkezelés – kialakítására koncentrálnak.
+
+Minden iteráció végén működő, tesztelhető verzió készül, amelyre a következő lépcső épül.

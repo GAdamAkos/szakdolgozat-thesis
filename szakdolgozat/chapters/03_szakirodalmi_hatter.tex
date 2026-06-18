@@ -1,0 +1,25 @@
+\chapter{Szakirodalmi és piaci háttér, hasonló rendszerek}
+
+\section{Üzenetküldő platformok az üzleti kommunikációban}
+
+Az elmúlt évtizedben az üzenetküldő platformok alapjaiban formálták át a felhasználói szokásokat. A fiatalabb generációk körében az e-mail sok esetben háttérbe szorult, helyét a különböző chatalkalmazások – például a Messenger, a WhatsApp vagy a Viber – vették át. Az üzleti kommunikáció is ehhez igazodott: egyre gyakoribb, hogy az ügyfelek ezeknek az alkalmazásoknak a segítségével veszik fel a kapcsolatot a szolgáltatókkal, ajánlatot kérnek, időpontot foglalnak vagy panaszt jeleznek.
+
+Ezzel párhuzamosan megjelentek azok a chatbot- és kampánykezelő megoldások, amelyek részben vagy teljesen automatizált kommunikációt tesznek lehetővé. Ezek a rendszerek gyakran több csatornát is kezelnek – például Facebook Messengert, WhatsAppot, SMS-t és e-mailt –, és egységes felületen konfigurálható üzenetfolyamatokat kínálnak. A vállalkozások így automatizált válaszokat, időzített értesítéseket és összetett kampányokat hozhatnak létre, miközben az ügyfél a számára megszokott felületen marad.
+
+\section{A WhatsApp Business API szerepe}
+
+A WhatsApp a felhasználói adatok védelme és a spam megelőzése érdekében szigorú szabályokhoz köti az automatizált üzenetküldést. A WhatsApp Business Platform, illetve a Cloud API segítségével a vállalkozások programozott módon tudnak üzenetet küldeni és fogadni, de csak meghatározott keretek között \hyperlink{bib:ref1}{[1]}, \hyperlink{bib:ref2}{[2]}. A felhasználónak előzetesen engedélyeznie kell a kommunikációt (opt-in), és az ügyféllel történő interakciótól számított bizonyos időablakon belül küldhető szabad szöveges üzenet. Ezen időablakon túl a vállalkozás csak előre jóváhagyott sablonüzeneteket használhat, amelyek tartalmát a Meta előzetesen ellenőrzi \hyperlink{bib:ref4}{[4]}.
+
+A WacApp rendszer erre az API-ra épül: a backend az API-n keresztül küldi ki az üzeneteket, és egy webhook végponton fogadja a beérkező eseményeket \hyperlink{bib:ref2}{[2]}, \hyperlink{bib:ref3}{[3]}, köztük a felhasználók üzeneteit, a gombnyomásokat és az üzenet-státuszváltozásokat. A szakdolgozat szempontjából különösen érdekes, hogy a WhatsApp Business API nem biztosít kész, felhasználói felületet ügyfélkezeléshez; csupán az alacsony szintű kommunikációs eszközöket adja. Az ezekre épülő adminisztrációs logika, kérdőív-kezelés és naplózás megvalósítása a backend fejlesztő feladata, ami jó lehetőséget teremt a saját architektúra és adatmodell kialakítására.
+
+\section{Hasonló rendszerek és szolgáltatók}
+
+A piacon több olyan szolgáltató érhető el, amely különböző fokú integrációt kínál a WhatsApp Business API-val. Ilyenek például a többcsatornás kommunikációra specializálódott platformok, amelyek SMS, WhatsApp és e-mail üzenetküldést egyaránt támogatnak, vagy a különféle SaaS alapú chatbot- és kampánykezelő rendszerek, amelyek vizuális üzenetfolyam-szerkesztőkkel segítik a munkát. Bizonyos CRM rendszerekhez már beépített WhatsApp modulok is tartoznak, amelyek közvetlenül a meglévő ügyféladatbázissal dolgoznak.
+
+Ezek közös jellemzője, hogy jellemzően előfizetéses konstrukcióban érhetők el, és bár sok esetben széles funkciókészletet kínálnak, a testreszabhatóságuk korlátozott. Egyedi igények – például speciális kérdőív-logika, saját adatbázis-séma vagy egyéb rendszerekkel való szoros integráció – esetén a meglévő megoldások sokszor nehezen vagy költségesen alakíthatók.
+
+\section{A választott megközelítés előnyei}
+
+A WacApp célja nem az, hogy versenyre keljen ezekkel a komplex, kereskedelmi megoldásokkal, hanem hogy tanulási és kísérleti platformként szolgáljon. A saját backend fejlesztése több szempontból is előnyös. Egyrészt lehetővé teszi, hogy mélyebb szinten megértsem a WhatsApp Business API működését: a kézzel felépített API-hívások, a webhook kezelése és az üzenetfolyamok leképezése mind hozzájárul a technológia alaposabb elsajátításához. Másrészt teljes kontrollt ad az adatmodell, a kérdőív-logika és az ütemezés felett, így a rendszer pontosan az igényekhez igazítható.
+
+A saját fejlesztés rugalmasan bővíthető, hiszen új funkciók – például további kérdőívek, riportok vagy speciális üzleti szabályok – viszonylag egyszerű kódmódosítással hozzáadhatók. Emellett az egész adatáramlás, a DB-séma és a kódstruktúra átláthatóbb, mint egy zárt, külső szolgáltatás esetében. Tanulási szempontból pedig azért értékes, mert lefedi a webes backend fejlesztés több kulcsterületét, köztük az autentikációt, a jogosultságkezelést, a fájlfeltöltést, a cron-alapú ütemezést, az adatbázis-kezelést és az API integrációt.

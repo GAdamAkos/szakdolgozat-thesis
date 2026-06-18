@@ -1,0 +1,206 @@
+\chapter{A rendszer működésének részletes bemutatása}
+
+Az előző fejezetekben a WacApp rendszer architektúráját, fő komponenseit, valamint az adatkezelés és a REST interfészek kialakítását ismertettem. Ebben a fejezetben a hangsúly a rendszer működésének dinamikus bemutatásán van. A cél az, hogy ne csupán az egyes elemek külön-külön kerüljenek ismertetésre, hanem az is látható legyen, hogyan működnek együtt valós használati helyzetekben.
+
+A fejezet az üzenetküldési folyamattal indul, amely a rendszer központi funkciója, majd bemutatja a webhook alapú eseménykezelést, a kérdőívek működését, az időzített üzenetküldést, végül pedig a hibakezelés és naplózás szerepét. Az egyes alfejezetek célja, hogy a működés ne csak elméleti szinten, hanem konkrét feldolgozási lépések mentén is követhető legyen.
+
+\section{Üzenetküldési folyamat részletes működése}
+
+A WacApp rendszer egyik legfontosabb feladata a különböző típusú üzenetek elküldése a WhatsApp Business API segítségével. A folyamat minden esetben az adminisztrációs felületen indul, ahol a felhasználó megadja a szükséges adatokat. Ez lehet egy egyszerű szöveges üzenet, egy sablonüzenet paraméterekkel, vagy egy kérdőív indítása.
+
+A kliensoldali JavaScript az űrlap elküldésekor egy HTTP POST kérést állít össze, amely JSON formátumban tartalmazza a célszámot, az üzenet típusát és a kapcsolódó adatokat. Ez a kérés a backend megfelelő végpontjára kerül továbbításra, ahol a feldolgozás első lépése a validáció.
+
+A validáció során a rendszer ellenőrzi a bemeneti adatok helyességét. Ide tartozik a telefonszám formátumának vizsgálata, az üzenet tartalmának megléte, valamint sablonüzenetek esetén a kötelező paraméterek ellenőrzése. Ez a lépés nemcsak a hibás működés megelőzését szolgálja, hanem csökkenti a külső API felé küldött hibás kérések számát is.
+
+A szöveges WhatsApp-üzenet küldésének folyamata több egymásra épülő lépésből áll. A felhasználó vagy operátor a webes felületen indítja a küldést, amelyet a frontend egy /send-message végpontra küldött POST kéréssel továbbít a backend felé. A backend először jogosultsági és adatellenőrzést végez, majd a validált adatokból összeállítja a WhatsApp Business API által elvárt JSON-kérést. Sikeres API-válasz esetén a rendszer naplózza az eredményt a sent\_messages táblában, hiba esetén pedig rögzíti a problémát, és visszajelzést küld a frontend számára.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{images/uzenetkuldes_folyamat.jpg}
+\caption{A szöveges WhatsApp-üzenet küldésének folyamata}
+\end{figure}
+
+A validált adatokat az üzenetküldő modul dolgozza fel, amely egységes interfészt biztosít a különböző üzenettípusok kezeléséhez. A modul feladata, hogy a belső reprezentációt átalakítsa a WhatsApp API által elvárt formátumra. Ez magában foglalja a megfelelő JSON struktúra összeállítását, a szükséges mezők kitöltését, valamint az autentikációs token hozzáadását.
+
+A validált adatok alapján a backend összeállítja a WhatsApp Business API által elvárt JSON-struktúrát, majd HTTP POST kéréssel továbbítja azt a Meta Graph API felé \hyperlink{bib:ref2}{[2]}, \hyperlink{bib:ref17}{[17]}. Az alábbi kódrészlet az egyszerű szöveges üzenet tényleges elküldésének lényegi részét mutatja be.
+
+
+\Needspace{22\baselineskip}\begin{CodeBlock}
+const sendRes = await axios.post(
+  `https://graph.facebook.com/v19.0/${phoneNumberId}/messages`,
+  {
+    messaging_product: 'whatsapp',
+    to: phone,
+    type: 'text',
+    text: {
+      preview_url: false,
+      body: message
+    }
+  },
+  {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    }
+  }
+);
+\end{CodeBlock}
+
+A részletben az axios.post() végzi a Meta Graph API felé történő HTTP-kérést. A kérés törzsében a messaging\_product, a to, a type és a text mezők felelnek meg a WhatsApp API által elvárt szerkezetnek. A to mező tartalmazza a címzett telefonszámát, a text.body pedig az elküldendő üzenetet. Az Authorization fejlécben átadott Bearer token biztosítja az API-hívás hitelesítését. A válaszból visszakapott adatokat a rendszer később naplózásra és hibakeresésre is felhasználhatja.
+
+Az API hívás HTTPS protokollon keresztül történik, és aszinkron módon kerül feldolgozásra. A backend a válasz beérkezése után kiértékeli annak tartalmát. Sikeres küldés esetén eltárolja az üzenet azonosítóját, míg hiba esetén feldolgozza a kapott hibaüzenetet.
+
+Az üzenetküldés eredményétől függetlenül minden esemény rögzítésre kerül a messages táblában. A tárolt adatok között szerepel a célszám, az üzenet típusa, az irány, az időbélyeg, valamint az API válaszának releváns részei. Ez biztosítja, hogy a teljes kommunikáció később visszakövethető legyen.
+
+A feldolgozás végén a backend visszajelzést küld a kliensnek, amely alapján a felhasználó értesül a művelet eredményéről. Fontos megjegyezni, hogy az üzenet életciklusa ezzel nem zárul le teljesen, mivel a későbbiekben webhook események formájában további státuszváltozások is érkezhetnek.
+
+\section{Webhook események feldolgozása}
+
+A rendszer működésének másik alapvető eleme a beérkező események kezelése. A WhatsApp Business API webhook mechanizmuson keresztül értesíti a backend rendszert minden releváns eseményről, például bejövő üzenetekről vagy státuszváltozásokról \hyperlink{bib:ref3}{[3]}.
+
+A webhook végpont működése minden esetben a kérés hitelességének ellenőrzésével kezdődik. A rendszer a HTTP fejlécben érkező aláírás alapján validálja, hogy a kérés valóban a Meta rendszereiből származik. Ez a lépés elengedhetetlen a biztonságos működéshez.
+
+A hitelesítés után a backend feldolgozza a kérés törzsét, amely általában egy összetett JSON struktúra. A feldolgozás során kinyerésre kerülnek a releváns adatok, például a küldő telefonszám, az üzenet típusa, valamint annak tartalma.
+
+A webhook végpontnak a Meta által küldött, több szinten beágyazott JSON-struktúrából kell kinyernie a feldolgozáshoz szükséges adatokat. A következő kódrészlet azt mutatja be, hogyan történik a kontaktadatok és az üzenetesemények elsődleges kiolvasása.
+
+\Needspace{16\baselineskip}\begin{CodeBlock}
+const entry = req.body.entry?.[0];
+const changes = entry?.changes?.[0];
+const value = changes?.value;
+
+const contactsData = value?.contacts?.[0];
+const wa_id = contactsData?.wa_id || null;
+const name = contactsData?.profile?.name || null;
+
+const messages = value?.messages;
+
+if (messages) {
+  const message = messages[0];
+  const messageType = message.type;
+  const wa_message_id = message.id;
+  const timestamp = new Date().toISOString();
+}
+\end{CodeBlock}
+
+A kódrészlet alapján látható, hogy a webhook feldolgozása nem egyetlen mező kiolvasásából áll, hanem a Meta által küldött objektumszerkezet fokozatos feldolgozásából. A wa\_id a WhatsApp-felhasználó azonosítására szolgál, míg a messageType alapján a backend el tudja dönteni, milyen típusú esemény érkezett. Ez lehet például szöveges üzenet, gombnyomásos válasz, médiaüzenet vagy státuszesemény. A wa\_message\_id eltárolása azért fontos, mert ez biztosítja az üzenetek későbbi azonosíthatóságát és összekapcsolását.
+
+Bejövő üzenet esetén a rendszer eltárolja az eseményt a messages táblában, majd ellenőrzi, hogy az adott telefonszámhoz tartozik-e aktív kérdőív. Ha igen, az esemény továbbításra kerül a kérdőív-kezelő modul felé, amely meghatározza a következő lépést.
+
+Státuszváltozások esetén a rendszer frissíti a korábban eltárolt üzenetek állapotát. Ez különösen fontos a kézbesítési és olvasási visszajelzések kezelésénél, mivel ezek alapján pontos képet kaphatunk az üzenetek életciklusáról.
+
+A webhook-kezelés során minden esemény naplózásra kerül, ami lehetővé teszi a rendszer működésének utólagos elemzését és a hibák könnyebb feltárását.
+
+\section{Kérdőív logika működése}
+
+A kérdőívek kezelése a rendszer egyik legösszetettebb funkciója, mivel több lépésből álló, állapottal rendelkező folyamatot valósít meg. A kérdőívek definíciója egy konfigurációs fájlban található, amely meghatározza a kérdések sorrendjét, a válaszlehetőségeket, valamint az esetleges elágazásokat.
+
+A további működés a felhasználó válaszaitól függ. Minden beérkező válasz esetén a rendszer eltárolja az üzeneteseményt, majd a questionnaire.js konfiguráció és a korábban kiküldött kérdés alapján meghatározza a következő kérdést. Ez lehet lineáris továbbhaladás vagy elágazás egy másik kérdés felé.
+
+A kérdőíves működés során a backendnek nemcsak a felhasználó válaszát kell ismernie, hanem azt is, hogy a válasz melyik korábban kiküldött kérdéshez vagy sablonhoz tartozik. Az alábbi kódrészlet azt mutatja be, hogyan keresi meg a rendszer az aktuális kérdőívtémát és a következő sablont a konfiguráció alapján.
+
+\Needspace{18\baselineskip}\begin{CodeBlock}
+const currentTemplate = rowS.content;
+let detectedTheme = null;
+const questionnaires = loadTemplateQuestionnaires();
+
+for (const [theme, config] of Object.entries(questionnaires)) {
+  const flow = config.flow || config;
+  if (currentTemplate in flow) {
+    detectedTheme = theme;
+    break;
+  }
+}
+
+const fullFlow = questionnaires[detectedTheme].flow || questionnaires[detectedTheme];
+const currentStep = fullFlow[currentTemplate];
+const nextTemplate = currentStep.next[buttonText] || null;
+\end{CodeBlock}
+
+A kódrészletben a currentTemplate jelöli azt a sablont vagy kérdést, amelyre a felhasználó válaszolt. A rendszer ez alapján végigmegy a questionnaire.js konfigurációban tárolt kérdőíveken, és megkeresi, melyik témához tartozik az aktuális lépés. Ezután az aktuális lépés next mezője alapján a buttonText, vagyis a felhasználó válasza határozza meg a következő sablont. Ez a megoldás teszi lehetővé az elágazó kérdőívlogikát, ahol eltérő válaszok eltérő folytatást eredményezhetnek.
+
+A kérdőív-logika egyik fontos feladata az állapotkezelés. A rendszer folyamatosan nyomon követi, hogy egy adott telefonszámnál hol tart a folyamat, így képes kezelni azt az esetet is, ha a válaszok között hosszabb idő telik el.
+
+A kérdőív addig fut, amíg el nem ér egy végpontot, amely után a kérdőíves folyamat lezárul. A teljes folyamat során keletkező adatok később elemzésre és riportkészítésre is felhasználhatók.
+
+\section{Ütemezett üzenetek működése}
+
+Az időzített üzenetküldés lehetővé teszi, hogy a felhasználó előre meghatározott időpontban küldjön üzeneteket. Ez különösen hasznos kampányok vagy automatizált értesítések esetén.
+
+Amikor a felhasználó egy üzenetet nem azonnali küldésre, hanem későbbi időpontra ütemez, a rendszer nem indít közvetlen API hívást. Ehelyett létrehoz egy új rekordot a scheduled\_messages táblában, amely tartalmazza a célszámot, az üzenet típusát, a szükséges paramétereket, az ütemezett időpontot, valamint egy kezdeti státuszt.
+
+A tényleges küldést egy háttérben futó ütemező folyamat végzi \hyperlink{bib:ref12}{[12]}. Ez a háttérfolyamat lekérdezi azokat az üzeneteket, amelyek ütemezett időpontja már elérkezett, de még nem kerültek kiküldésre.
+
+\Needspace{24\baselineskip}\begin{CodeBlock}
+cron.schedule('* * * * *', () => {
+  const now = new Date().toISOString();
+
+  db.all(
+    "SELECT * FROM scheduled_messages WHERE sent = 0 AND scheduled_time <= ?",
+    [now],
+    (err, rows) => {
+      if (err) return console.error('Cron error:', err);
+
+      rows.forEach(async (msg) => {
+        let delivered = false;
+
+        if (msg.type === 'message') {
+          await sendTextMessage(msg.phone, msg.content);
+          delivered = true;
+        }
+
+        if (delivered) {
+          db.run(
+            "UPDATE scheduled_messages SET sent = 1 WHERE id = ?",
+            [msg.id]
+          );
+        }
+      });
+    }
+  );
+});
+\end{CodeBlock}
+
+A cron.schedule('* * * * *') beállítás alapján a feladat percenként fut le. A lekérdezés csak azokat a rekordokat választja ki, amelyeknél a sent értéke 0, és az ütemezett időpont már kisebb vagy egyenlő az aktuális idővel. A delivered változó azt jelzi, hogy a küldés ténylegesen megtörtént-e. Sikeres küldés után az adott rekord sent mezője 1 értékre változik, így ugyanaz az üzenet a következő cron futáskor már nem kerül újra kiküldésre. Ez a részlet jól mutatja, hogyan kapcsolódik össze az adatbázis-alapú ütemezés és az automatikus háttérfeldolgozás.
+
+A kiválasztott üzenetek feldolgozása során a rendszer ugyanazt az üzenetküldési logikát használja, mint a manuális küldés esetén. Ez biztosítja a működés egységességét és a kód újrafelhasználhatóságát.
+
+A folyamat során a rendszer folyamatosan frissíti az üzenet státuszát. Sikeres küldés esetén az állapot „elküldve” értékre változik, hiba esetén pedig a megfelelő hibaállapot kerül rögzítésre. Ez lehetővé teszi, hogy az ütemezett üzenetek állapota bármikor lekérdezhető legyen.
+
+A megoldás egyik fontos előnye, hogy a rendszer újraindítása esetén sem vesznek el az ütemezett üzenetek, mivel azok az adatbázisban tárolódnak. Az ütemező a következő futás során újra feldolgozza az esedékes rekordokat.
+
+\section{Hibakezelés és naplózás}
+
+A rendszer megbízható működésének egyik alapfeltétele a megfelelő hibakezelés és naplózás. A WacApp fejlesztése során kiemelt figyelmet fordítottam arra, hogy minden fontos esemény rögzítésre kerüljön, és a hibák kezelése ne okozzon teljes rendszerleállást.
+
+Az API hívások során előforduló hibák külön kezelés alá esnek. Ide tartoznak például a hálózati problémák, az érvénytelen kérések, vagy a WhatsApp API által visszaadott hibák. Ezeket a rendszer nemcsak a kliens felé jelzi, hanem az adatbázisban is rögzíti.
+
+A rendszer több ponton használ try-catch szerkezetet annak érdekében, hogy egy külső API-hiba vagy adatbázis-műveleti probléma ne okozzon teljes szerverleállást. Az alábbi részlet az üzenetküldés során előforduló hibák címzettenkénti kezelését szemlélteti.
+
+
+\Needspace{14\baselineskip}\begin{CodeBlock}
+try {
+  // WhatsApp API-hívás végrehajtása
+  results.push({
+    phone,
+    status: 'success',
+    response: sendRes.data
+  });
+} catch (error) {
+  results.push({
+    phone,
+    status: 'error',
+    error: error.response?.data || error.message
+  });
+}
+\end{CodeBlock}
+
+A kódrészletben a hibakezelés nem állítja le a teljes folyamatot, hanem az adott címzetthez tartozó eredményt rögzíti a results tömbben. Ez különösen több címzett esetén hasznos, mert egyetlen sikertelen küldés nem akadályozza meg a többi üzenet feldolgozását. Az error.response?.data || error.message szerkezet lehetővé teszi, hogy a rendszer vagy a WhatsApp API részletesebb hibaválaszát, vagy általános JavaScript hibaüzenetet adjon vissza a frontend számára.
+
+A naplózás több szinten történik. Az üzleti események – például üzenetküldések és beérkező üzenetek – a messages táblában kerülnek eltárolásra. Emellett a rendszer lehetőséget biztosít külön hibalogok vezetésére is, amelyek részletesebb információkat tartalmazhatnak.
+
+A hibakezelés során fontos szempont, hogy egy adott hiba ne akadályozza meg más folyamatok működését. Ennek érdekében a kritikus műveletek megfelelő try-catch blokkokkal vannak körülvéve, és a hibák kezelése kontrollált módon történik.
+
+A részletes naplózás nemcsak a hibakeresést segíti, hanem a rendszer működésének későbbi elemzését is lehetővé teszi. Ez különösen fontos lehet nagyobb mennyiségű adat feldolgozása vagy kampányok kiértékelése során.
+
+A bemutatott folyamatok alapján látható, hogy a WacApp rendszer működése több, egymással szorosan együttműködő komponensre épül. Az egyes funkciók elkülönítése mellett a közöttük lévő kapcsolatok biztosítják a rendszer átláthatóságát és bővíthetőségét, ami hosszú távon is fenntartható megoldást eredményez.

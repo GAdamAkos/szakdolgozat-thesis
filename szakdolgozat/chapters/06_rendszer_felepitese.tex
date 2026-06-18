@@ -1,0 +1,175 @@
+\chapter{A WacApp rendszer felépítése és működése}
+
+Az előző fejezetekben a WacApp rendszerrel szemben támasztott követelményeket, a választott technológiai környezetet és az architektúra főbb rétegeit ismertettem. A következőkben magának a rendszernek a konkrét felépítését és működését mutatom be: hogyan épül fel a backend, milyen modulokra tagolódik, és ezek milyen módon működnek együtt a WhatsApp Business API-val és az adminisztrációs felülettel.
+
+A WacApp fejlesztése során célom az volt, hogy egy olyan backend jöjjön létre, amely egyrészt jól követhető, moduláris szerkezetű, másrészt a gyakorlatban is alkalmas egyszerű WhatsApp-alapú kampányok, kérdőívek és időzített üzenetek kezelésére. Ennek érdekében a rendszer több, logikailag elkülöníthető komponensből épül fel, amelyek között egyértelmű felelősségi határok húzhatók.
+
+\section{A backend fő komponensei és moduljai}
+
+A backend belépési pontja az app.js állomány, amelyben az Express szerver inicializálása, a globális middleware-ek beállítása, az adatbázis-kapcsolat létrehozása és az egyes útvonalak regisztrálása történik. A fejlesztés során arra törekszem, hogy az app.js inkább a „rendszer drótjait” fogja össze, míg a konkrét üzleti logika külön modulokban helyezkedik el.
+
+Az alkalmazásban elkülöníthető egy üzenetküldéssel foglalkozó rész, amely a WhatsApp Business API felé történő kimenő kérések összeállításáért felel. Ez kezeli a szöveges üzenetek, a sablonüzenetek és a médiaüzenetek küldését. A modul feladata nemcsak az, hogy a megfelelő URL-re küldje a HTTP-kéréseket, hanem az is, hogy a válaszként kapott státuszkódokat és az üzenetazonosítókat egységes formátumban adja vissza a rendszer többi része számára. Így ugyanaz a logika használható például kézi üzenetküldésnél és időzített kampányoknál is.
+
+Külön szerepet kap a webhook-kezelésért felelős komponens. Ez az olyan útvonalakhoz tartozó kódot foglalja magában, mint a WhatsApp felől érkező bejövő üzeneteket és eseményeket fogadó végpont. A webhook-kezelő modul feladata a beérkező kérések hitelesítése, az adatok kinyerése (például küldő telefonszám, üzenettípus, üzenetszöveg vagy gombnyomás), majd az esemény továbbadása a belső üzleti logika felé, illetve a naplózás kezdeményezése.
+
+A kérdőív-logika megvalósítását szintén külön modul végzi, amely a questionnaire.js konfigurációs állományra támaszkodik. A konfiguráció írja le, hogy az egyes kérdőívek milyen kérdésekből állnak, milyen válaszlehetőségek tartoznak hozzájuk, és egy-egy adott válasz után melyik következő kérdés következzen. A modul feladata, hogy a beérkező válasz alapján eldöntse, milyen üzenetet kell a következő lépésként kiküldeni, és ennek megfelelően előkészítse az üzenetküldő komponens számára a szükséges adatokat.
+
+Az időzített üzenetküldés logikája egy külön ütemező komponensben összpontosul. Ez a modulegyüttes a node-cron használatával rendszeres időközönként futó ellenőrzést végez, és lekérdezi azokat a rekordokat a scheduled\_messages táblából, amelyek ütemezett időpontja elérkezett, de státuszuk alapján még nem kerültek kiküldésre. Ezeknek az üzeneteknek a tényleges elküldése ismét az üzenetküldő modulon keresztül történik, így a logika újrahasznosítható.
+
+Az autentikáció és jogosultságkezelés a felhasználókezelésért felelős modulokban kap helyet. Ezek biztosítják a bejelentkezéshez szükséges műveleteket, a jelszavak hash-elését, a session létrehozását és ellenőrzését, illetve az egyes admin funkciókhoz kötött jogosultsági szintek kezelését. A HTML-oldalak kiszolgálása, valamint az API-végpontokhoz tartozó middleware-ek (például bejelentkezés ellenőrzése) szintén ide kapcsolódnak.
+
+\section{Adatáramlás tipikus használati esetekben}
+
+A WacApp működésének megértéséhez érdemes végigkövetni néhány jellegzetes használati esetet. Ezek jól szemléltetik, hogyan áramlik az adat a kliensoldali admin felület, a backend és a WhatsApp Business API között, és milyen szerepet tölt be az adatbázis.
+
+Az egyik legegyszerűbb forgatókönyv a kézi szöveges üzenetküldés. Ilyenkor a felhasználó az admin felület index.html oldalán megad egy telefonszámot és egy üzenetszöveget. A böngészőben futó JavaScript az űrlap elküldésekor HTTP POST kérést küld a backend megfelelő végpontjára, a kérelem törzsébe JSON formátumban csomagolva a megadott adatokat. A backend az érkező kérést ellenőrzi, majd az üzenetküldő modul segítségével elküldi az üzenetet a WhatsApp Business API felé. A válasz alapján rögzíti, hogy a küldés sikeres volt-e, és az eseményt a messages táblában naplózza, a böngésző felé pedig visszajelzést küld, amelyet a felhasználó a felületen lát.
+
+Másik jellegzetes példa a beérkező üzenetek kezelése. Amikor egy ügyfél válaszol egy üzenetre, a WhatsApp Business API a konfigurált webhook URL-re küld egy HTTP kérést. A WacApp webhook-végpontja fogadja ezt a kérést, ellenőrzi az aláírást, majd az üzenet típusától függően kinyeri a szükséges adatokat. A backend ezután naplózza az eseményt a messages táblában „bejövő” iránnyal, és – ha az adott telefonszámnál aktív kérdőív fut – átadja az információt a kérdőív-logikát megvalósító modulnak. Ez a modul a questionnaire.js alapján eldönti, melyik kérdés a következő lépés, és szükség esetén új üzenet küldését kezdeményezi ugyanazon API-n keresztül. Így a rendszer képes arra, hogy egy teljes kérdéssort végigvigyen a WhatsApp felületén, kizárólag üzenetváltásokra támaszkodva.
+
+Harmadik fontos forgatókönyv az időzített üzenetküldés. Itt a felhasználó az admin felületen nem azonnal küldi el az üzenetet, hanem egy jövőbeli időpontot ad meg az üzenet tartalma és céltelefonszáma mellett. Az admin felület POST kérése ilyenkor nem közvetlen API-hívást indít a WhatsApp felé, hanem egy új rekordot hoz létre a scheduled\_messages táblában, amely tartalmazza az ütemezett időpontot. A háttérben futó ütemező komponens rendszeresen átnézi ezt a táblát, kiválasztja azokat az üzeneteket, amelyek esedékessé váltak, és az üzenetküldő modul segítségével gondoskodik a tényleges kiküldésükről. A folyamat során minden státuszváltozást rögzít az adatbázis, így utólag egyértelműen visszakövethető, mely üzenet mikor és milyen eredménnyel került kiküldésre.
+
+A fenti használati esetek közös vonása, hogy minden lépésnél – legyen szó kimenő vagy bejövő kommunikációról – a backend végzi az adatok validálását, naplózását és az üzleti logika alkalmazását. A kliensoldali admin felület csak a szükséges adatokat továbbítja, és a visszakapott válasz alapján frissíti a felhasználó által látott információkat.
+
+\section{Az adminisztrációs felület szerepe és működése}
+
+A 4. fejezetben röviden ismertettem a WacApp rendszerhez tartozó adminisztrációs felület főbb oldalait. Ebben az alfejezetben ezek működését a backend logikájával összefüggésben mutatom be, elsősorban arra koncentrálva, hogyan támogatják az üzenetküldést, a kérdőívek futtatását és a naplózott adatok áttekintését.
+
+Az index.html oldal tölti be a központi kezdőfelület szerepét. Itt érhetők el azok az űrlapok, amelyekkel egyszerű szöveges üzenetet, sablonüzenetet vagy kérdőívet lehet küldeni egy megadott telefonszámra. A felhasználó által megadott adatokat a kliensoldali JavaScript nem közvetlenül kezeli, hanem REST kérésekben továbbítja a backend felé. Az egyes gombokra kattintva valójában eltérő backend végpontok hívódnak meg, például a szöveges üzenet, a sablonos üzenet vagy a kérdőív indítására szolgáló útvonalak. A válasz alapján az oldal visszajelzést ad arról, hogy a kért művelet sikeres volt-e, vagy hiba történt.
+
+A conv.html oldal a beszélgetésnézet feladatát látja el. A felhasználó itt egy adott telefonszámra szűrve tekintheti meg az üzeneteket. A háttérben ez úgy valósul meg, hogy a böngésző egy lekérdezést küld a backend felé, amely a messages táblából kiolvassa az adott telefonszámhoz tartozó bejövő és kimenő üzeneteket, időrendi sorrendben. Az eredményt JSON formátumban adja vissza, amelyet a kliensoldali JavaScript chat-szerű formában jelenít meg. Ez az oldal segít abban, hogy a rendszer használója ugyanúgy át tudja tekinteni egy ügyféllel folytatott beszélgetés előzményeit, mint egy hagyományos chatalkalmazásban, de kiegészítve a backend által tárolt metaadatokkal.
+
+A filter.html oldal ennél általánosabb, szűrésre és adatelemzésre szolgáló felület. Itt a felhasználó különböző feltételeket adhat meg, például telefonszámot, üzenettípust, időintervallumot, kérdőív-azonosítót vagy akár egy adott válasz szövegét. A beállított szűrési feltételeket a kliensoldali kód egy lekérdezés formájában továbbítja a backendnek, amely ennek megfelelő SQL-lekérdezést állít össze, és visszaadja a találatokat. Az így kapott, szűrt lista már nem egyetlen beszélgetésre, hanem a naplózott üzenetek tetszőleges részhalmazára vonatkozhat, ami különösen hasznos riportkészítésnél vagy a kérdőíves válaszok elemzésénél.
+
+A kérdőívek és sablonok szerkesztésére szolgáló questionnaire.html és template.html oldalak a WacApp konfigurálhatóságát szolgálják. Ezeken a felületeken a felhasználó új kérdőíveket hozhat létre, módosíthatja a kérdéseket és az elágazási logikát, illetve szerkesztheti a sablonláncokat. A módosításokat a rendszer a háttérben úgy menti, hogy a megfelelő konfigurációs fájlok – például a questionnaire.js – tartalma frissüljön, így a következő üzenetküldéskor már az új szabályok lépnek életbe. A fejlesztés során fontos szempont, hogy ezek az oldalak is csak a backend által engedélyezett műveleteket hajtsák végre, és ne kerülhessen sor a konfiguráció következetlen vagy hibás állapotba hozására.
+
+Összességében az adminisztrációs felület nem „okos” a saját jogán: a tényleges döntések és ellenőrzések a backendben történnek. A felület feladata az, hogy a rendszer képességeit jól áttekinthetően és könnyen használható módon tegye elérhetővé, miközben minden művelet mögött jól definiált REST hívás és backend logika áll.
+
+\section{Adatbázis-séma és táblakapcsolatok}
+
+A WacApp működésének egyik legfontosabb alapeleme az SQLite adatbázis, amelyben a WhatsApp-üzenetváltások, az időzített feladatok, a kérdőívekhez kapcsolódó adatok, valamint a felhasználók és az adminisztratív folyamatokhoz szükséges információk tárolódnak. Az adatbázis sémájának tervezésekor az volt a célom, hogy olyan struktúra jöjjön létre, amely egyrészt áttekinthető és logikus, másrészt elég rugalmas ahhoz, hogy későbbi bővítéseket – például további riportkészítést vagy új funkciók bevezetését – is kényelmesen támogasson.
+
+Az adatbázis-séma áttekintését az alábbi ER-diagram szemlélteti. Az ábra a WacApp főbb tábláit, azok legfontosabb mezőit, valamint a közvetlen kapcsolatait mutatja be. A contacts, messages és message\_metadata táblák a beérkező WhatsApp-események és azok státuszainak visszakövetését támogatják, míg a sent\_messages és scheduled\_messages táblák a kiküldött, illetve időzített üzenetek kezeléséhez kapcsolódnak. A users és audit\_logs táblák az adminisztrációs felület felhasználókezelési és naplózási funkcióit szolgálják. A kérdőívlogika konfigurációja elsődlegesen a questionnaire.js állományban található, ezért az ábrán külön megjegyzésként szerepel.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\textwidth]{images/adatbazis_erdiagramm.jpg}
+\caption{A WacApp adatbázisának főbb táblái és kapcsolatai}
+\end{figure}
+
+A rendszer központi táblája a messages tábla, amely lényegében a WacApp „fekete doboza”: minden egyes bejövő és kimenő WhatsApp-esemény nyoma megjelenik benne. Egy rekord nemcsak magát az üzenettartalmat rögzíti, hanem azt is, hogy az üzenet milyen irányú (bejövő vagy kimenő), melyik telefonszámhoz kapcsolódik, milyen típusú (szöveges, sablonos, média, gombnyomás stb.), milyen időpontban keletkezett, illetve – ha releváns – melyik kérdőívhez vagy sablonhoz köthető. A WhatsApp Business API által visszaadott üzenetazonosító szintén eltárolásra kerül, így a későbbi hibakeresés vagy riportkészítés során pontosan visszakövethető, milyen API-válasz tartozott egy-egy üzenethez. Az időbélyegek és a telefonszám mezők különösen fontosak, mivel ezek mentén történik a beszélgetések időrendi rendezése és a különböző szűrések túlnyomó része.
+
+Az adatbázis-séma megvalósítása a backend indulásakor SQL utasításokkal történik. A következő kódrészlet a bejövő és kimenő üzenetek tárolására használt táblák létrehozásának egy részletét szemlélteti.
+
+
+\Needspace{24\baselineskip}\begin{CodeBlock}
+db.run(`
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  contact_id INTEGER,
+  message_body TEXT,
+  message_type TEXT,
+  received_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  wa_message_id TEXT UNIQUE,
+  FOREIGN KEY(contact_id) REFERENCES contacts(id)
+)
+`);
+
+db.run(`
+CREATE TABLE IF NOT EXISTS sent_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  phone TEXT,
+  type TEXT,
+  content TEXT,
+  timestamp TEXT,
+  media_url TEXT,
+  wa_message_id TEXT UNIQUE
+)
+`);
+\end{CodeBlock}
+
+A kódrészlet a bejövő és kimenő üzenetek tárolására szolgáló két fontosabb tábla létrehozását szemlélteti. A messages tábla elsősorban a WhatsApp felől érkező üzeneteket és válaszokat rögzíti, míg a sent\_messages tábla a rendszer által kiküldött üzenetek naplózására szolgál. Mindkét táblában fontos szerepet kap a wa\_message\_id, amely a WhatsApp Business API által visszaadott egyedi üzenetazonosító. Ennek segítségével a később érkező webhook események és státuszváltozások összekapcsolhatók a korábban elküldött vagy fogadott üzenetekkel.
+
+Az időzített üzenetek kezeléséhez külön táblát hoztam létre scheduled\_messages néven. Ebben azok az üzenetek szerepelnek, amelyeket a felhasználó nem azonnal szeretne elküldeni, hanem egy megadott, jövőbeli időpontban. Egy ilyen rekord tartalmazza a célszámot, az üzenet típusát (szöveg, sablon, kérdőív, média), a hozzá tartozó paramétereket, az ütemezett időpontot, valamint az aktuális státuszt. A státusz jellemzően azt jelzi, hogy az üzenet még várakozik, már kiküldésre került, vagy valamilyen hiba miatt nem sikerült elküldeni. Az ütemező logika ehhez a táblához kapcsolódik: a node-cron időről időre végigmegy azokon a rekordokon, amelyeknél elérkezett az ütemezett idő, és gondoskodik az üzenetek tényleges kiküldéséről.
+
+A felhasználókezeléshez egy külön users tábla tartozik. Itt tárolom az admin felülethez hozzáférő személyek adatait: többek között a nevüket, e-mail címüket, hash-elt jelszavukat és a rendszerben betöltött szerepkörüket. A jelszavak semmilyen formában nem jelennek meg tiszta szövegként, kizárólag a bcryptjs által előállított hash érték kerül az adatbázisba. A szerepkör információ arra szolgál, hogy később – ha szükségessé válik – különbséget lehessen tenni például normál felhasználók és adminisztrátorok között, eltérő jogosultsági szintekkel. A session-kezeléshez a connect-sqlite3 saját táblát használ; ebben a munkamenet-azonosítók és a hozzájuk tartozó, sorosított session-adatok találhatók, amelyeket az alkalmazás közvetlenül ritkán érint, a keretrendszer viszont folyamatosan használ.
+
+A kérdőívek logikai leírása elsődlegesen a questionnaire.js konfigurációs állományban található. Ebben szerepelnek a kérdések, a válaszlehetőségek, valamint az egyes válaszokhoz tartozó következő lépések. A jelenlegi prototípusban a kérdőíves folyamatok követése főként a kiküldött és beérkező üzenetek naplózásán keresztül történik: a rendszer eltárolja, hogy melyik telefonszámhoz milyen kérdés vagy sablon került kiküldésre, majd a beérkező válasz alapján a konfigurációból meghatározza a következő lépést. Ez a megoldás a prototípus céljaihoz elegendő, ugyanakkor későbbi továbbfejlesztés esetén külön kérdőív-session és válaszkezelő táblákkal részletesebb riportolás is kialakítható lenne.
+
+A sablonokra és sablonláncokra vonatkozó metaadatok részben szintén konfigurációs fájlokban, részben pedig külön adatbázis-táblákban tárolhatók. A szakdolgozatban bemutatott verzióban a sablonok logikája elsősorban a Meta Developer Console-ban regisztrált és jóváhagyott sablonokra épül, ugyanakkor a WacApp kiterjeszthető olyan irányba is, ahol a templates jellegű táblák a sablonokhoz kapcsolódó, lokális metaadatokat – például a logikai elágazásokat, láncolásokat – írják le. Ez utóbbi főként akkor válik fontossá, amikor a sablonszerkesztést, illetve a sablonok közötti automatizált navigációt is a webes admin felületen keresztül szeretnénk elérhetővé tenni.
+
+Végül a hibák és rendkívüli események kezeléséhez célszerű külön naplózó táblát fenntartani, például error\_logs vagy system\_logs néven. Ide azok az információk kerülnek, amelyek a normál üzleti folyamatok szempontjából nem nélkülözhetetlenek, de egy későbbi hibakeresés során nagy segítséget jelenthetnek: a hiba típusa, rövid leírása, keletkezésének időpontja, illetve – ha rendelkezésre áll – az adott kivétel stack trace-e vagy a kapcsolódó API-válasz. Ezzel az adatbázis-séma egyszerre támogatja az üzleti logikát, az üzenetküldés átláthatóságát és az üzemeltetéshez elengedhetetlen háttérinformációk gyűjtését.
+
+\section{REST API végpontok és a backend interfészei}
+
+A WacApp rendszert a kliensoldali admin felület elsősorban REST stílusú HTTP-végpontokon keresztül éri el. A végpontok megtervezésekor törekedtem arra, hogy azok jól tükrözzék az adott funkciót, következetes elnevezést használjanak, és illeszkedjenek a szokásos HTTP-módszerekhez. Így a kliensoldali JavaScript és a szerver közötti kommunikáció átlátható, könnyen követhető réteget alkot.
+
+A fontosabb REST API-végpontok áttekintését az alábbi táblázat foglalja össze. A táblázat célja, hogy röviden bemutassa, mely végpontok kapcsolódnak a rendszer fő funkcióihoz, milyen HTTP-metódussal érhetők el, és milyen szerepet töltenek be a backend működésében.
+
+\begin{table}[H]
+\centering
+\small
+\caption{A WacApp fontosabb REST API-végpontjai}
+\begin{tabularx}{\textwidth}{|L{0.27\textwidth}|L{0.16\textwidth}|Y|}
+\hline
+\textbf{Végpont} & \textbf{Metódus} & \textbf{Funkció} \\
+\hline
+/login & POST & Felhasználó bejelentkeztetése \\
+\hline
+/logout & POST & Felhasználó kijelentkeztetése \\
+\hline
+/send-message & POST & Szöveges WhatsApp-üzenet küldése \\
+\hline
+/send-template & POST & WhatsApp sablonüzenet küldése \\
+\hline
+/send-questionnaire & POST & Kérdőíves folyamat indítása \\
+\hline
+/webhook & GET / POST & Meta webhook ellenőrzése és beérkező események fogadása \\
+\hline
+/messages & GET & Naplózott üzenetek lekérése és szűrése \\
+\hline
+/available-templates & GET & Elérhető WhatsApp sablonok lekérése \\
+\hline
+\end{tabularx}
+\end{table}
+
+A táblázatban szereplő végpontok közös jellemzője, hogy a kliensoldali admin felület és a backend közötti kommunikációt biztosítják. A részletesebb működésüket a következő bekezdések mutatják be, külön kitérve az autentikációra, az üzenetküldésre, a kérdőívek indítására, a webhook események fogadására és az adatok visszakeresésére.
+
+Az autentikációhoz kapcsolódó végpontok kezelik a be- és kijelentkezést, valamint – opcionálisan – a felhasználók létrehozását. A bejelentkezés tipikusan egy POST /login hívással történik, ahol a kliens az űrlapon megadott e-mail címet és jelszót küldi el a szervernek. A backend ellenőrzi a hitelességet, összehasonlítja a megadott jelszó hash-ét az adatbázisban tárolt értékkel, és siker esetén létrehoz egy session-t, amelyet cookie formájában visszaküld a böngészőnek. Sikertelen próbálkozás esetén a szerver csak annyi információt ad vissza, amennyi a felhasználó számára szükséges (például „hibás felhasználónév vagy jelszó”), a részletes technikai körülményeket nem. A kijelentkezés hasonlóan egyszerű: egy POST /logout kérés hatására a szerver törli a session-t, és a felhasználó számára megszűnik az admin felülethez való hozzáférés.
+
+Az üzenetküldéssel kapcsolatos végpontok a WacApp mindennapi használatának központi elemei. Az admin felület index.html oldala például egy szöveges üzenet elküldésekor egy JSON törzsű POST kérést küld a /send-message végpontra, amely tartalmazza a célszámot és az üzenet szövegét. A backend először ellenőrzi az adatok formátumát (például, hogy a telefonszám megfelelő-e), majd az üzenetküldő modul segítségével összeállítja és elküldi a WhatsApp Business API felé irányuló HTTP-kérést. A Meta válaszát – beleértve az üzenetazonosítót és a státuszkódot – a rendszer eltárolja, és ennek megfelelő visszajelzést ad a kliensnek. A sablonüzenetek küldése hasonló módon működik, azzal a különbséggel, hogy a /send-template végpont nem szabad szöveget, hanem egy sablonnevet és a hozzá tartozó paramétereket kap, amelyeket a backend a WhatsApp által elvárt struktúrába illeszt.
+
+Az alábbi rövidített kódrészlet a /send-message végpont szerkezetét és a bemeneti adatok ellenőrzését mutatja be.
+
+\Needspace{20\baselineskip}\begin{CodeBlock}
+app.post('/send-message', requireRole('operator','admin','owner'), async (req, res) => {
+  const phoneInput = req.body.phone;
+  const message = req.body.message;
+
+  if (!phoneInput || !message) {
+    return res.status(400).json({
+      message: 'Hiányzó adat (telefonszám vagy üzenet)'
+    });
+  }
+
+  const phones = Array.isArray(phoneInput) ? phoneInput : [phoneInput];
+  const results = [];
+
+  for (const phone of phones) {
+    // WhatsApp API-hívás és eredmény feldolgozása
+  }
+
+  res.json({ message: 'Az üzenetküldés sikeresen lezárult', results });
+});
+\end{CodeBlock}
+
+A végpontot a requireRole middleware védi, így csak megfelelő jogosultságú felhasználó indíthat üzenetküldést. A phoneInput és a message változók a frontendről érkező adatokat tartalmazzák. A if (!phoneInput || !message) ellenőrzés megakadályozza, hogy hiányos kérés jusson tovább a WhatsApp API felé. A telefonszám tömbként történő kezelése lehetővé teszi, hogy a rendszer egyetlen kérésből akár több címzettnek is üzenetet küldjön, miközben minden címzett eredménye külön kerül a results tömbbe.
+
+A kérdőívek indítását egy külön REST-végpont, például a /send-questionnaire szolgálja. Ebben az esetben a kliens nem közvetlenül egy üzenetet határoz meg, hanem azt, hogy melyik kérdőív induljon el egy adott telefonszámhoz. A backend ilyenkor a questionnaire.js konfiguráció alapján meghatározza az adott kérdőív első kérdését vagy sablonját, majd ennek megfelelően elindítja az üzenetküldést – akár szöveges, akár sablonos formában. A felhasználó a felületen mindebből csak azt érzékeli, hogy „elindult a kérdőív”; a háttérben azonban már egy több lépésből álló, állapottal rendelkező folyamat indul el.
+
+Az üzenetek visszakeresésére és szűrésére szolgáló végpontok szoros kapcsolatban állnak a conv.html és a filter.html oldalakkal. Amikor a felhasználó egy adott telefonszám beszélgetését szeretné megtekinteni, a kliens egy, a /conversations-hoz hasonló végpontot hív meg, amely a messages táblából kiolvassa a kérdéses számhoz tartozó bejövő és kimenő üzeneteket, és időrendi sorrendben adja vissza őket. A filter.html ennél általánosabb felhasználási módot kínál: itt ugyanaz a végpont – vagy egy hasonló /messages végpont – már többféle szűrőparaméterrel hívható meg, például üzenettípus, időintervallum, kérdőív-azonosító vagy irány szerint. A backend ezekből a paraméterekből állít össze SQL-lekérdezést, ügyelve arra, hogy a bemeneti adatok ne okozhassanak SQL injection jellegű problémákat.
+
+A kérdőívek és sablonláncok karbantartásához a questionnaire.html és a template.html oldalak is REST végpontokat használnak. A kérdőívek listázását szolgáló hívás például egy GET /questionnaires lehet, amely visszaadja az elérhető kérdőívek metaadatait, hogy a felület tudja, mit kínálhat fel szerkesztésre vagy indításra. Egy konkrét kérdőív részletes lekérését egy paraméterezett GET végpont, míg a létrehozást és módosítást POST és PUT kérések valósítják meg. A backend feladata ilyenkor az, hogy a kapott konfigurációt validálja, konzisztens struktúrává alakítsa, és frissítse a questionnaire.js állomány tartalmát, illetve – ha szükséges – az adatbázisban tárolt kiegészítő metaadatokat is.
+
+Külön kategóriát képvisel a WhatsApp Business API felől érkező webhook-végpont. A rendszerben ez a végpont veszi át a „hallgató” szerepét: minden olyan esemény, amely a WhatsApp oldalán történik – például új bejövő üzenet, gombnyomás, üzenet-státusz változása –, ezen az útvonalon érkezik meg a WacApphoz. A webhook-kezelő logika első lépésben ellenőrzi a kérés hitelességét a HTTP-fejlécekben érkező aláírás és a Meta által biztosított kulcs alapján. Csak azok a kérések kerülnek feldolgozásra, amelyek sikeresen átmennek ezen az ellenőrzésen. Ezt követően a rendszer kinyeri az eseményhez tartozó lényeges adatokat: a küldő telefonszámát, az üzenet típusát, az esetleges üzenetszöveget vagy gombfeliratot, illetve az üzenetazonosítót. Az esemény bekerül a messages táblába, és ha az adott felhasználónál kérdőíves folyamat kapcsolódik a korábbi üzenetekhez, a backend a questionnaire.js konfiguráció és a naplózott üzenetek alapján eldönti, hogy a válasz melyik kérdéshez tartozik, és mi legyen a következő lépés. Szükség esetén a webhook-végpont a kérdőív-modulon keresztül új üzenet küldését is kezdeményezi, így a kérdőív-folyamat valójában a webhookra épülő, üzenetváltások sorozataként valósul meg.
+
+A REST API végpontjainak kialakításával tehát olyan interfész jött létre, amely egyszerre szolgálja ki az admin felület felhasználóbarát működését, a WhatsApp Business API technikai követelményeit és az adatbázisban zajló, részletes naplózást. A kliensoldali oldalak mindössze jól definiált HTTP-kéréseket küldenek, a tényleges döntések, ellenőrzések és állapotkezelés pedig következetesen a backend rétegben történik.

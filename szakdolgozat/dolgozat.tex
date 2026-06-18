@@ -1,0 +1,58 @@
+
+\documentclass[12pt,a4paper]{report}
+
+\usepackage{styles/dolgozat}
+
+\usepackage{xcolor}
+\usepackage{fvextra}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{styles/refs}
+
+% Egységes, tömörebb kódblokkok. A Needspace segít, hogy a kódrészlet ne szakadjon rossz helyen oldalra.
+\DefineVerbatimEnvironment{CodeBlock}{Verbatim}{breaklines=true,breakanywhere=true,frame=single,fontsize=\footnotesize,baselinestretch=0.9}
+
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=black,
+    urlcolor=blue,
+    pdfauthor={Gáspár Ádám Ákos},
+    pdftitle={WhatsApp Business API-t használó üzenetküldő és kérdőívkezelő webalkalmazás backendjének tervezése és megvalósítása}
+}
+
+\begin{document}
+\sloppy
+\emergencystretch=2em
+
+\pagestyle{empty}
+\pagenumbering{gobble}
+
+\include{cover/cimlap}
+\include{cover/feladatkiiras}
+\include{cover/nyilatkozat}
+
+\tableofcontents
+
+\clearpage
+\pagenumbering{arabic}
+\pagestyle{fancy}
+
+\include{chapters/01_bevezetes}
+\include{chapters/02_problema_celrendszer}
+\include{chapters/03_szakirodalmi_hatter}
+\include{chapters/04_technologiai_kornyezet}
+\include{chapters/05_kovetelmenyek}
+\include{chapters/06_rendszer_felepitese}
+\include{chapters/07_mukodes}
+\include{chapters/08_megvalositasi_tapasztalatok}
+\include{chapters/09_teszteles}
+\include{chapters/10_osszegzes}
+\include{chapters/11_summary}
+
+\include{chapters/12_irodalomjegyzek}
+
+\include{cover/hasznalati}
+
+\end{document}

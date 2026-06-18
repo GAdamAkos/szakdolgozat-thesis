@@ -1,0 +1,120 @@
+\chapter{Tesztelés és ellenőrzés}
+
+A WacApp rendszer fejlesztése során a tesztelés célja az volt, hogy meggyőződjek a fő funkciók helyes működéséről, valamint arról, hogy a backend a különböző felhasználói és külső API-eseményekre kiszámítható módon reagál. Mivel a rendszer több, egymással összekapcsolódó részből épül fel, a tesztelés nem korlátozódhatott egyetlen funkció ellenőrzésére. Vizsgálni kellett az üzenetküldést, a sablonüzenetek kezelését, a webhook események feldolgozását, a kérdőíves folyamatokat, az időzített küldéseket, a médiafájlok kezelését, valamint az autentikációhoz és hibakezeléshez kapcsolódó működést is.
+
+A tesztelés elsősorban manuális, funkcionális ellenőrzés formájában történt. Ennek oka, hogy a WacApp egy prototípus jellegű, külső szolgáltatásra épülő rendszer, ahol a WhatsApp Business API-val való tényleges kommunikáció és a webhook események feldolgozása csak valós vagy ahhoz közeli környezetben vizsgálható megfelelően. A manuális tesztelés során az adminisztrációs felület különböző funkcióit használtam, majd az eredményeket a felületen, az adatbázisban és a konzolos naplózásban is ellenőriztem. Így nemcsak az volt megfigyelhető, hogy a felhasználó milyen visszajelzést kap, hanem az is, hogy a háttérben a megfelelő rekordok jönnek-e létre, illetve a rendszer helyesen tárolja-e az eseményeket.
+
+A tesztelés áttekinthetősége érdekében az alábbi táblázat összefoglalja a legfontosabb teszteseteket. A táblázat nem minden egyes kipróbált részletet tartalmaz, hanem azokat a fő funkciókat emeli ki, amelyek a rendszer működése szempontjából meghatározók.
+
+\begin{table}[H]
+\centering
+\small
+\caption{A WacApp rendszer főbb tesztesetei}
+\begin{tabularx}{\textwidth}{|L{0.12\textwidth}|L{0.25\textwidth}|Y|L{0.12\textwidth}|}
+\hline
+\textbf{Azonosító} & \textbf{Tesztelt funkció} & \textbf{Elvárt Eredmény} & \textbf{Státusz} \\
+\hline
+T-01 & Szöveges üzenetküldés & Az üzenet elküldésre kerül, és az esemény naplózódik & Sikeres \\
+\hline
+T-02 & Hibás üzenetküldés & A backend hibaválaszt ad, és nem küld API-kérést & Sikeres \\
+\hline
+T-03 & Sablonüzenet küldése & A sablonüzenet elküldésre kerül a WhatsApp API-n keresztül & Sikeres \\
+\hline
+T-04 & Webhook esemény fogadása & A backend feldolgozza és naplózza az eseményt & Sikeres \\
+\hline
+T-05 & Gombnyomásos válasz kezelése & A rendszer felismeri a választ, és továbbadja a kérdőívlogikának & Sikeres \\
+\hline
+T-06 & Kérdőív következő lépése & A rendszer a konfiguráció alapján kiválasztja a következő kérdést & Sikeres \\
+\hline
+T-07 & Időzített üzenetküldés & A rendszer eltárolja, majd az esedékes időpontban feldolgozza az üzenetet & Sikeres \\
+\hline
+T-08 & Médiaüzenet kezelése & A fájl mentésre kerül, az üzenet pedig naplózható módon kezelődik & Sikeres \\
+\hline
+T-09 & Bejelentkezés & A rendszer session-t hoz létre, és engedi az admin felület használatát & Sikeres \\
+\hline
+T-10 & Jogosulatlan hozzáférés & A rendszer 401 vagy 403 hibával megtagadja a hozzáférést & Sikeres \\
+\hline
+\end{tabularx}
+\end{table}
+
+A tesztesetek alapján ellenőrizhető volt, hogy a rendszer fő funkciói a prototípus céljainak megfelelően működnek. A részletesebb tapasztalatokat a következő alfejezetek mutatják be funkciónkénti bontásban.
+
+A tesztelés során fontos szempont volt, hogy ne csak a sikeres működési eseteket vizsgáljam, hanem a hibás vagy hiányos bemeneteket is. Egy üzenetküldő rendszer esetében nem elegendő azt ellenőrizni, hogy helyes adatokkal működik-e a küldés. Azt is vizsgálni kell, hogyan reagál a rendszer hiányzó telefonszámra, üres üzenetre, hibás sablonparaméterekre vagy olyan helyzetekre, amikor a külső API valamilyen hibát ad vissza. Ezek az esetek a gyakorlatban is előfordulhatnak, ezért a backendnek kontrolláltan kell kezelnie őket, és nem okozhatnak teljes rendszerleállást.
+
+\section{Az üzenetküldés tesztelése}
+
+Az elsőként tesztelt funkció az egyszerű szöveges üzenetküldés volt, mivel ez képezi a rendszer egyik alapját. A teszt során az admin felületen megadtam egy telefonszámot és egy szöveges üzenetet, majd elküldtem azt a backend megfelelő végpontjára. A sikeres működés feltétele az volt, hogy a backend fogadja a kérést, ellenőrizze a megadott adatokat, összeállítsa a WhatsApp Business API által elvárt kérést, majd a küldés eredményéről visszajelzést adjon a felhasználói felületnek.
+
+A tesztelés során ellenőriztem, hogy sikeres küldés esetén a felület megfelelő visszajelzést jelenít-e meg, illetve hogy az elküldött üzenet megjelenik-e a rendszer naplózott üzenetei között. Az adatbázisban vizsgálható volt, hogy a messages táblába bekerül-e a célszám, az üzenet szövege, az irány, az üzenettípus és az időbélyeg. Ez azért fontos, mert a későbbi beszélgetésnézet és szűrési funkciók is ezekre az adatokra épülnek. Ha az üzenetküldés ugyan technikailag megtörténne, de az adatbázisban nem jelenne meg megfelelően, akkor a rendszer utólagos követhetősége sérülne.
+
+A szöveges üzenetküldésnél hibás eseteket is teszteltem. Ilyen volt például az üres üzenet elküldésének kísérlete, a hiányzó telefonszám, illetve a nem megfelelő formátumú telefonszám. Ezekben az esetekben elvárás volt, hogy a backend ne küldjön hibás kérést a WhatsApp API felé, hanem már a saját validációs lépésében állítsa meg a folyamatot. A felhasználó számára ilyenkor érthető hibaüzenetet kell adni, a rendszer szempontjából pedig fontos, hogy a hibás próbálkozás ne okozzon nem várt állapotot.
+
+\section{Sablonüzenetek ellenőrzése}
+
+A sablonüzenetek tesztelése az egyszerű szöveges üzenetekhez képest összetettebb feladat volt, mert ebben az esetben a backendnek nem közvetlenül az üzenet szövegét kell elküldenie, hanem egy előre definiált sablont kell paraméterekkel kitöltenie. A tesztelés során azt vizsgáltam, hogy a rendszer képes-e a sablon nevét, a nyelvi beállításokat és a megadott paramétereket helyesen továbbítani a WhatsApp Business API felé.
+
+A sikeres sablonküldés ellenőrzésekor fontos volt, hogy a felületen megadott paraméterek a megfelelő sorrendben kerüljenek a sablonba. Egy sablonüzenet technikailag akkor is elküldhető lehet, ha a paraméterek tartalmilag rossz sorrendben szerepelnek, ez azonban a címzett számára hibás vagy félreérthető üzenetet eredményezne. Ezért a tesztelés során nemcsak azt kellett figyelni, hogy a küldés megtörténik-e, hanem azt is, hogy a kiküldött üzenet tartalma megfelel-e az elvárt formának.
+
+A sablonüzeneteknél szintén ellenőriztem a hibás eseteket. Ha hiányzott egy kötelező paraméter, vagy nem megfelelő sablonnév került kiválasztásra, akkor a rendszernek ezt kezelnie kellett. Ilyen esetekben a cél az volt, hogy a backend ne engedjen ki hibás szerkezetű API-kérést, vagy ha a hibát a külső API jelzi, akkor azt értelmezhető módon továbbítsa a felhasználói felület felé. A hibák naplózása itt különösen fontos, mert egy sikertelen sablonküldés okát utólag csak akkor lehet megállapítani, ha a rendszer eltárolja a releváns technikai információkat.
+
+\section{Webhook események tesztelése}
+
+A webhook események feldolgozásának tesztelése a rendszer egyik legfontosabb ellenőrzési pontja volt. A WacApp nemcsak kimenő üzeneteket kezel, hanem a WhatsApp Business API felől érkező eseményeket is fogadja. Ezek lehetnek bejövő szöveges üzenetek, gombnyomásos válaszok vagy üzenetstátusz-változások. A tesztelés során azt kellett ellenőrizni, hogy a backend ezeket az eseményeket helyesen fogadja, feldolgozza és naplózza.
+
+Bejövő szöveges üzenet esetén a sikeres működés feltétele az volt, hogy a rendszer ki tudja nyerni a küldő telefonszámát, az üzenet tartalmát, az üzenet típusát és az időbélyeget. Ezeknek az adatoknak meg kellett jelenniük a messages táblában bejövő irányú üzenetként. Ez azért lényeges, mert a beszélgetésnézet csak akkor tudja valósághűen megjeleníteni az ügyféllel folytatott kommunikációt, ha a bejövő és kimenő üzenetek egyaránt naplózásra kerülnek.
+
+A gombnyomásos válaszok ellenőrzése külön figyelmet igényelt, mert ezek nem ugyanúgy jelennek meg a webhook eseményben, mint a hagyományos szöveges üzenetek. A rendszernek fel kellett ismernie, hogy a beérkező esemény nem egyszerű szöveg, hanem interaktív válasz, és ebből ki kellett nyernie a gombhoz tartozó szöveget vagy azonosítót. A tesztelés során azt vizsgáltam, hogy a backend képes-e ezeket az eltérő szerkezetű eseményeket egységesen kezelni, különösen akkor, ha az adott válasz egy kérdőív következő lépését határozza meg.
+
+A webhook státuszesemények tesztelése szintén fontos volt, mert az üzenetküldés folyamata nem feltétlenül zárul le az API-hívás sikeres válaszával. Egy üzenet később kézbesített vagy sikertelen állapotba kerülhet, és ezekről a WhatsApp webhookon keresztül küldhet értesítést. A rendszernek ezért képesnek kell lennie arra, hogy az ilyen eseményeket is feldolgozza, és szükség esetén frissítse a korábban eltárolt üzenet állapotát. Ez teszi lehetővé, hogy az üzenetek életciklusa később is követhető legyen.
+
+\section{A kérdőíves folyamatok tesztelése}
+
+A kérdőívkezelés tesztelése során a legfontosabb cél annak ellenőrzése volt, hogy a rendszer képes-e egy több lépésből álló folyamatot végigvezetni WhatsApp-üzeneteken keresztül. A tesztelés nemcsak az első kérdés kiküldésére terjedt ki, hanem arra is, hogy a beérkező válasz alapján a backend helyesen határozza-e meg a következő kérdést.
+
+Egy kérdőív indításakor a rendszernek létre kell hoznia a kérdőívhez tartozó aktív állapotot, majd el kell küldenie az első kérdést a megadott telefonszámra.  A tesztelés során ellenőriztem, hogy a kérdőív indítása után a megfelelő kérdés kerül-e kiküldésre, valamint hogy a kiküldött kérdés és a későbbi válasz a naplózott üzenetek alapján visszakövethető-e. Ez az állapot később azért fontos, mert a beérkező válasz csak ennek ismeretében értelmezhető helyesen.
+
+A válaszfeldolgozás tesztelésekor azt vizsgáltam, hogy a rendszer a felhasználó válasza alapján a megfelelő következő kérdésre lép-e tovább. Lineáris kérdőív esetében ez azt jelenti, hogy minden válasz után a következő előre meghatározott kérdés következik. Elágazó kérdőív esetében azonban a válasz tartalma határozza meg a folytatást. Ez utóbbi ellenőrzése különösen fontos volt, mert itt könnyen előfordulhatna, hogy a rendszer rossz kérdésre ugrik, vagy nem találja a konfigurációban szereplő következő lépést.
+
+A kérdőíves folyamatoknál teszteltem azt is, hogy a válaszok eltárolódnak-e a megfelelő formában. A kérdőív későbbi kiértékelése akkor válik pontosabbá, ha a rendszer nemcsak az üzeneteket tárolja, hanem azt is egyértelműen vissza tudja követni, hogy melyik válasz melyik korábban kiküldött kérdéshez tartozott. A jelenlegi prototípus ezt főként az üzenetnaplózás és a questionnaire.js konfiguráció alapján kezeli. Ez az adatkapcsolat biztosítja, hogy a kitöltések később visszakereshetők és elemezhetők legyenek.
+
+A tesztelés során figyelmet kapott az ismételt válaszadás problémája is. Egy felhasználó előfordulhat, hogy többször küldi el ugyanazt a választ, vagy több alkalommal nyom meg egy gombot. Ilyen esetben a rendszernek kontrolláltan kell viselkednie, mert ha minden eseményt önálló, új válaszként dolgozna fel, akkor a kérdőív állapota hibásan módosulhatna. Ezért a tesztelés során azt is vizsgáltam, hogy a rendszer nem küld-e indokolatlanul többször következő kérdést ugyanarra az eseményre.
+
+\section{Időzített üzenetek és médiaüzenetek tesztelése}
+
+Az időzített üzenetek tesztelése során azt vizsgáltam, hogy a rendszer képes-e egy későbbi időpontra beállított üzenetet eltárolni, majd az ütemezett időpont elérésekor automatikusan elküldeni. A tesztelés első lépése az volt, hogy az admin felületen létrehoztam egy időzített üzenetet. Ekkor a rendszernek nem szabadott azonnal API-hívást indítania, hanem egy új rekordot kellett létrehoznia a scheduled\_messages táblában.
+
+A következő ellenőrzési pont az volt, hogy az ütemező folyamat felismeri-e az esedékessé vált üzeneteket. A node-cron alapú háttérfolyamatnak meghatározott időközönként le kell kérdeznie azokat a rekordokat, amelyek ütemezett időpontja már elérkezett, de még nem kerültek kiküldésre. A tesztelés során figyeltem, hogy az esedékes üzenetek valóban feldolgozásra kerülnek-e, valamint hogy sikeres küldés után a státuszuk megfelelően frissül-e.
+
+Az időzített küldésnél fontos volt annak ellenőrzése is, hogy a rendszer ne küldje ki ugyanazt az üzenetet többször. Ha egy ütemezett rekord feldolgozása után nem frissülne megfelelően az állapot, akkor a következő cron futás ismét elküldhetné ugyanazt az üzenetet. Ez a gyakorlatban komoly problémát okozna, ezért a státuszkezelés ellenőrzése az időzített üzenetek tesztelésének egyik legfontosabb része volt.
+
+A médiaüzenetek tesztelése során a fájlfeltöltés és a küldés folyamatát ellenőriztem. A rendszernek fogadnia kellett a feltöltött fájlt, el kellett mentenie a megfelelő helyre, majd a küldés során a fájlhoz tartozó adatokat fel kellett használnia. A tesztelésnél azt is vizsgáltam, hogy az elküldött médiaüzenet megjelenik-e a naplózott üzenetek között, és a beszélgetésnézetben visszakereshető-e. Kép küldése esetén különösen fontos, hogy a rendszer lehetőség szerint ne csak fájlnévként vagy útvonalként kezelje az adatot, hanem a felületen is értelmezhető módon jelenítse meg.
+
+\section{Autentikáció és hozzáférés ellenőrzése}
+
+A rendszer biztonságos működéséhez szükséges volt az autentikáció és a védett admin funkciók tesztelése is. Ennek során azt vizsgáltam, hogy a bejelentkezés helyesen működik-e, a hibás belépési adatok megfelelően elutasításra kerülnek-e, illetve hogy a védett oldalak és végpontok nem érhetők-e el bejelentkezés nélkül.
+
+Sikeres bejelentkezés esetén a rendszernek session-t kellett létrehoznia, amely alapján a felhasználó hozzáférhet az adminisztrációs felülethez. A tesztelés során ellenőriztem, hogy a bejelentkezés után az oldalak használhatók-e, illetve kijelentkezés után a hozzáférés megszűnik-e. Ez azért fontos, mert egy admin felületen keresztül érzékeny műveletek hajthatók végre, például ügyfeleknek történő üzenetküldés vagy korábbi kommunikációs adatok megtekintése.
+
+Hibás bejelentkezési adatok esetén a rendszernek nem szabad session-t létrehoznia, és nem adhat hozzáférést a védett funkciókhoz. A tesztelés során figyeltem arra is, hogy a visszajelzés ne legyen túl részletes technikai szempontból. Biztonsági okokból nem célszerű külön jelezni, hogy az e-mail cím vagy a jelszó volt-e hibás, mert ez támadási információt adhatna. A felhasználó számára ugyanakkor világossá kell tenni, hogy a bejelentkezés sikertelen volt.
+
+A védett API-végpontok ellenőrzése szintén fontos része volt a tesztelésnek. Nem elegendő, ha csak a HTML oldalak vannak elrejtve a be nem jelentkezett felhasználók elől, mert a háttérben működő REST végpontok közvetlenül is meghívhatók lennének. Ezért a szerveroldali ellenőrzéseknek minden érzékeny műveletnél működniük kell. A tesztelés során azt vizsgáltam, hogy bejelentkezés nélkül nem lehet-e üzenetet küldeni vagy admin funkciót használni.
+
+\section{Hibakezelés és naplózás ellenőrzése}
+
+A hibakezelés tesztelésének célja az volt, hogy a rendszer váratlan vagy hibás helyzetekben se álljon le kontrollálatlan módon. Egy külső API-ra épülő rendszer esetében mindig számolni kell azzal, hogy bizonyos műveletek sikertelenek lesznek. Ezért a backendnek képesnek kell lennie arra, hogy a hibákat elkapja, naplózza, és a felhasználó számára érthető visszajelzést adjon.
+
+A tesztelés során több hibás helyzetet is vizsgáltam. Ilyen volt például a hiányzó vagy hibás telefonszám, az üres üzenet, a hiányzó sablonparaméter, valamint a külső API által visszaadott hiba. Ezekben az esetekben azt ellenőriztem, hogy a rendszer nem hajt-e végre hibás műveletet, illetve hogy a felhasználói felület megfelelő üzenetet jelenít-e meg. A cél az volt, hogy a felhasználó ne maradjon bizonytalanságban arról, hogy a művelet sikeres volt-e vagy sem.
+
+A naplózás ellenőrzése során azt vizsgáltam, hogy a sikeres és sikertelen események megfelelően rögzülnek-e. Egy működő prototípus esetében is fontos, hogy a fejlesztő utólag vissza tudja nézni, milyen kérés érkezett, milyen választ adott a rendszer, és hol történt hiba. Ez különösen hasznos volt a webhook és az időzített üzenetek tesztelésénél, mert ezek nem mindig közvetlen felhasználói kattintáshoz kötődnek, hanem háttérfolyamatként vagy külső eseményként jelennek meg.
+
+A hibakezelés vizsgálata megerősítette, hogy a naplózás nem pusztán kiegészítő elem, hanem a rendszer megbízható működésének egyik alapfeltétele. Ha egy hiba nem kerül megfelelően rögzítésre, akkor a probléma későbbi elemzése nehézzé válik. A WacApp esetében ezért minden fontosabb esemény és hiba kezelése úgy lett kialakítva, hogy a rendszer működése utólag is követhető maradjon.
+
+\section{A tesztelés tapasztalatainak összegzése}
+
+A tesztelés eredménye alapján a WacApp rendszer fő funkciói a prototípus céljainak megfelelően működnek. A rendszer képes szöveges üzenetek és sablonüzenetek küldésére, beérkező webhook események fogadására, kérdőíves folyamatok kezelésére, időzített üzenetek feldolgozására, médiafájlok küldésére, valamint az admin felülethez kapcsolódó alapvető hozzáférésvédelem biztosítására.
+
+A tesztelés során az is láthatóvá vált, hogy a rendszer működésének megbízhatósága nem egyetlen funkción múlik, hanem több kisebb rész együttműködésén. Az üzenetküldés csak akkor tekinthető teljesnek, ha az üzenet naplózásra kerül, a webhook események feldolgozhatók, a hibák visszakereshetők, és a felhasználó megfelelő visszajelzést kap. Ugyanez igaz a kérdőívekre és az időzített üzenetekre is: ezeknél a háttérben zajló állapotkezelés legalább olyan fontos, mint maga az üzenet kiküldése.
+
+A manuális tesztelés megfelelő volt a prototípus jelenlegi fejlettségi szintjén, mert lehetővé tette a teljes folyamatok végigkövetését a felhasználói felülettől a backend feldolgozáson át az adatbázisban történő rögzítésig. Hosszabb távon azonban érdemes lenne automatizált teszteket is bevezetni, különösen a validációs logika, az API-végpontok és a kérdőív-elágazások ellenőrzésére. Ez stabilabbá tenné a későbbi fejlesztéseket, mert egy új funkció bevezetésekor gyorsabban kiderülne, ha valamelyik meglévő működés sérül.
+
+Összességében a tesztelési folyamat igazolta, hogy a WacApp rendszer alkalmas a szakdolgozatban kitűzött fő célok bemutatására. A rendszer nemcsak különálló funkciókat valósít meg, hanem ezek működését összekapcsolt folyamatként kezeli. Ez különösen fontos egy olyan alkalmazás esetében, amely valós idejű kommunikációra, külső API-integrációra és állapotfüggő kérdőívkezelésre épül.
